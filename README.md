@@ -4,6 +4,8 @@ A real-time 3D gravitational simulation of particle dynamics around a black hole
 
 Particles orbit the black hole under Newtonian gravity, spiral inward as they lose energy through interactions, and get absorbed when they cross the event horizon. The glowing accretion disk emerges naturally from the physics — no textures or fake effects.
 
+**Try it live:** https://karanchugani-portfolio.vercel.app/projects/accretion (works on phones too)
+
 ## Physics
 
 - Newtonian gravity: F = GMm/r², computed each frame for every particle
@@ -28,11 +30,13 @@ Particles orbit the black hole under Newtonian gravity, spiral inward as they lo
 
 | Input | Action |
 |---|---|
-| Left click | Drop a stationary particle: it falls straight in |
-| Left drag | Launch a particle; arrow length and direction set the velocity |
-| Right drag | Rotate camera |
-| Scroll | Zoom |
+| Left click / tap | Drop a stationary particle: it falls straight in |
+| Left drag / one-finger drag | Launch a particle; arrow length and direction set the velocity |
+| Right drag / two fingers | Rotate camera |
+| Scroll / pinch | Zoom |
 | Panel buttons | Experiments, meteor shower, extra disk particles, pause, speed, mass, trails, rings |
+
+On narrow screens the help panel is hidden and the controls sit behind a **Controls** button, so the simulation stays visible.
 
 ## Running locally
 
