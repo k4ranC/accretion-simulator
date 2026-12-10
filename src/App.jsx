@@ -56,6 +56,9 @@ const button = (active) => ({
   cursor: 'pointer',
 })
 
+// Phones get a lighter layout: no help panel, compact readout, controls behind a toggle
+const isCompact = () => window.innerWidth < 700
+
 const fmt = (n, d = 1) => (Number.isFinite(n) ? n.toFixed(d) : '—')
 
 export default function App() {
@@ -67,9 +70,17 @@ export default function App() {
   const [mass, setMass] = useState(1)
   const [trails, setTrails] = useState(true)
   const [rings, setRings] = useState(true)
-  const [showLearn, setShowLearn] = useState(true)
+  const [compact, setCompact] = useState(isCompact)
+  const [showLearn, setShowLearn] = useState(() => !isCompact())
+  const [panelOpen, setPanelOpen] = useState(false)
   const [lesson, setLesson] = useState(null)
   const [grow, setGrow] = useState(false)
+
+  useEffect(() => {
+    const onResize = () => setCompact(isCompact())
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   useEffect(() => {
     const mount = mountRef.current
@@ -94,6 +105,9 @@ export default function App() {
       MIDDLE: THREE.MOUSE.PAN,
       RIGHT: THREE.MOUSE.ROTATE,
     }
+    // Touch: one finger launches particles (handled below), two fingers pinch-zoom and rotate
+    controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE }
+    renderer.domElement.style.touchAction = 'none'
 
     // Black hole — pure black sphere acts as occluder, creating the shadow effect.
     // Built at unit horizon radius and scaled, because Rs grows linearly with mass.
@@ -312,7 +326,21 @@ export default function App() {
 
     const overHud = e => e.target.closest && e.target.closest('[data-hud]')
 
+    // Pointer events cover mouse, pen and touch. A second finger means a pinch, so cancel the launch.
+    const activePointers = new Set()
+
+    function cancelDrag() {
+      arrowHelper.visible = false
+      dragStart = null
+      dragStartWorld = null
+      isDragging = false
+      dragInfo = null
+    }
+
     function onMouseDown(e) {
+      if (e.target !== renderer.domElement) return
+      activePointers.add(e.pointerId)
+      if (activePointers.size > 1) { cancelDrag(); return }
       if (e.button !== 0 || overHud(e)) return
       isDragging = false
       dragStart = { x: e.clientX, y: e.clientY }
@@ -320,7 +348,7 @@ export default function App() {
     }
 
     function onMouseMove(e) {
-      if (!dragStart || !dragStartWorld) return
+      if (!dragStart || !dragStartWorld || !e.isPrimary) return
       const dx = e.clientX - dragStart.x
       const dy = e.clientY - dragStart.y
       if (Math.sqrt(dx * dx + dy * dy) > 5) {
@@ -343,7 +371,8 @@ export default function App() {
     }
 
     function onMouseUp(e) {
-      if (e.button !== 0 || !dragStart || !dragStartWorld) return
+      activePointers.delete(e.pointerId)
+      if (e.button !== 0 || !dragStart || !dragStartWorld || !e.isPrimary) return
       let p
       if (isDragging) {
         const currentWorld = mouseToWorld(e)
@@ -360,9 +389,15 @@ export default function App() {
       dragInfo = null
     }
 
-    window.addEventListener('mousedown', onMouseDown)
-    window.addEventListener('mousemove', onMouseMove)
-    window.addEventListener('mouseup', onMouseUp)
+    function onPointerCancel(e) {
+      activePointers.delete(e.pointerId)
+      cancelDrag()
+    }
+
+    window.addEventListener('pointerdown', onMouseDown)
+    window.addEventListener('pointermove', onMouseMove)
+    window.addEventListener('pointerup', onMouseUp)
+    window.addEventListener('pointercancel', onPointerCancel)
 
     const composer = new EffectComposer(renderer)
     composer.addPass(new RenderPass(scene, camera))
@@ -518,9 +553,10 @@ export default function App() {
     return () => {
       clearInterval(timer)
       window.removeEventListener('resize', handleResize)
-      window.removeEventListener('mousedown', onMouseDown)
-      window.removeEventListener('mousemove', onMouseMove)
-      window.removeEventListener('mouseup', onMouseUp)
+      window.removeEventListener('pointerdown', onMouseDown)
+      window.removeEventListener('pointermove', onMouseMove)
+      window.removeEventListener('pointerup', onMouseUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
       mount.removeChild(renderer.domElement)
       renderer.dispose()
       composer.dispose()
@@ -534,29 +570,33 @@ export default function App() {
     <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', background: '#000' }}>
       <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
 
-      <div style={{ ...hud, top: 16, left: 16, pointerEvents: 'none', maxWidth: 270 }}>
-        <div>LEFT CLICK — drop a particle</div>
-        <div>LEFT DRAG — launch it (arrow colour: <span style={{ color: '#4fd1c5' }}>circular</span> / <span style={{ color: '#ff5555' }}>escapes</span>)</div>
-        <div>RIGHT DRAG — rotate · SCROLL — zoom</div>
+      {!compact && <div style={{ ...hud, top: 16, left: 16, pointerEvents: 'none', maxWidth: 270 }}>
+        <div>CLICK / TAP — drop a particle</div>
+        <div>DRAG — launch it (arrow colour: <span style={{ color: '#4fd1c5' }}>circular</span> / <span style={{ color: '#ff5555' }}>escapes</span>)</div>
+        <div>RIGHT DRAG or TWO FINGERS — rotate · SCROLL or PINCH — zoom</div>
         <div style={{ marginTop: 8 }}>
           <span style={{ color: '#ffb347' }}>●</span> photon sphere 1.5 Rs · <span style={{ color: '#4fd1c5' }}>●</span> ISCO 3 Rs
         </div>
         <div style={{ opacity: 0.55 }}>Rings are General Relativity markers; the physics here is Newtonian.</div>
-      </div>
+      </div>}
 
       {d && (
-        <div data-hud style={{ ...hud, top: 16, left: '50%', transform: 'translateX(-50%)' }}>
+        <div data-hud style={compact
+          ? { ...hud, fontSize: 11, bottom: 64, left: 8, right: 8 }
+          : { ...hud, top: 16, left: '50%', transform: 'translateX(-50%)' }}>
           launch speed {fmt(d.speed, 0)} · circular {fmt(d.circular, 0)} · escape {fmt(d.escape, 0)}
           {' — '}
           {d.speed >= d.escape ? 'will escape' : Math.abs(d.speed / d.circular - 1) < 0.1 ? 'near-circular orbit' : d.speed < d.circular ? 'too slow to stay circular' : 'elliptical orbit'}
         </div>
       )}
 
-      <div data-hud style={{ ...hud, top: 16, right: 16, width: 300 }}>
+      <div data-hud style={compact
+        ? { ...hud, fontSize: 11, padding: '8px 10px', top: 8, left: 8, right: 8 }
+        : { ...hud, top: 16, right: 16, width: 300 }}>
         <div style={{ color: '#fff', marginBottom: 4 }}>
           Tracked particle <span style={{ opacity: 0.5 }}>(your last launch)</span>
         </div>
-        {!t && <div style={{ opacity: 0.6 }}>Click or drag in space to launch one, or run an experiment below.</div>}
+        {!t && <div style={{ opacity: 0.6 }}>{compact ? 'Tap to drop a particle, drag to launch one, pinch to zoom.' : 'Click or drag in space to launch one, or run an experiment below.'}</div>}
         {t && t.gone && <div>{t.text}</div>}
         {t && !t.gone && (
           <>
@@ -574,7 +614,9 @@ export default function App() {
       </div>
 
       {showLearn && (
-        <div data-hud style={{ ...hud, top: 190, right: 16, width: 300 }}>
+        <div data-hud style={compact
+          ? { ...hud, fontSize: 11, bottom: 64, left: 8, right: 8, maxHeight: '30vh', overflowY: 'auto' }
+          : { ...hud, top: 190, right: 16, width: 300 }}>
           <div style={{ color: '#fff', marginBottom: 4 }}>
             {lesson ? EXPERIMENTS[lesson].label : 'What you are seeing'}
           </div>
@@ -592,13 +634,19 @@ export default function App() {
         </div>
       )}
 
-      <div data-hud style={{
+      {compact && !panelOpen && (
+        <button data-hud style={{ ...button(false), position: 'absolute', bottom: 16, left: '50%', transform: 'translateX(-50%)', padding: '10px 18px', background: 'rgba(0,0,0,0.6)' }}
+          onClick={() => setPanelOpen(true)}>Controls ▴</button>
+      )}
+      {(!compact || panelOpen) && <div data-hud style={{
         ...hud, bottom: 16, left: '50%', transform: 'translateX(-50%)',
         display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'center', maxWidth: '94vw',
+        ...(compact && { width: 'calc(100vw - 16px)', boxSizing: 'border-box', maxHeight: '55vh', overflowY: 'auto' }),
       }}>
+        {compact && <button style={button(true)} onClick={() => setPanelOpen(false)}>Close ▾</button>}
         <span style={{ opacity: 0.55 }}>Experiments</span>
         {Object.entries(EXPERIMENTS).map(([k, e]) => (
-          <button key={k} style={button(lesson === k)} onClick={() => { setLesson(k); api.current.experiment(k) }}>{e.label}</button>
+          <button key={k} style={button(lesson === k)} onClick={() => { setLesson(k); api.current.experiment(k); if (compact) setPanelOpen(false) }}>{e.label}</button>
         ))}
         <span style={{ opacity: 0.3 }}>|</span>
         <button style={button(false)} onClick={() => api.current.meteorShower()}>Meteor shower</button>
@@ -619,8 +667,8 @@ export default function App() {
         <button style={button(grow)} onClick={() => { api.current.setGrow(!grow); setGrow(!grow) }}>Hole grows</button>
         <button style={button(trails)} onClick={() => { api.current.setTrails(!trails); setTrails(!trails) }}>Trails</button>
         <button style={button(rings)} onClick={() => { api.current.setRings(!rings); setRings(!rings) }}>Rings</button>
-        <button style={button(showLearn)} onClick={() => setShowLearn(!showLearn)}>Learn</button>
-      </div>
+        <button style={button(showLearn)} onClick={() => { setShowLearn(!showLearn); if (compact) setPanelOpen(false) }}>Learn</button>
+      </div>}
     </div>
   )
 }
