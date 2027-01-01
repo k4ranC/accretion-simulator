@@ -51,3 +51,7 @@ npm run dev
 - React — component structure
 - Vite — build tool
 - UnrealBloomPass — glow post-processing
+
+## Copyright
+
+© 2026 Karan Chugani. All rights reserved. Third-party libraries keep their own licences.
